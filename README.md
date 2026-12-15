@@ -151,4 +151,4 @@ The **Online Baghchal Exchange (OBX)** string format is structured as:
 
 ## 📜 License
 
-[MIT License](LICENSE) • Copyright (c) 2026 Bhupal Sapkota
+[Apache 2.0 License](LICENSE) • Copyright (c) 2026 Bhupal Sapkota
