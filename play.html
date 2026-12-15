@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Play Baghchal — Player vs. Tiger Bot</title>
+    <style>
+        :root {
+            --primary: rgb(0, 64, 65);
+            --forest-deep: #0a2f1f;
+            --forest-mist: #1e4d3a;
+            --accent-glow: #ffff00;
+            --cyan-glow: #39def1;
+            --card-bg: rgba(0, 30, 30, 0.88);
+        }
+
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            margin: 0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: radial-gradient(circle at top, var(--forest-mist), var(--forest-deep));
+            min-height: 100vh;
+            color: #fff;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        header {
+            text-align: center;
+            margin-bottom: 16px;
+        }
+
+        h1 {
+            color: var(--accent-glow);
+            margin: 0 0 6px 0;
+            font-size: 26px;
+        }
+
+        p.subtitle {
+            font-size: 13px;
+            color: #cfc;
+            margin: 0 0 10px 0;
+        }
+
+        .top-links {
+            display: flex;
+            justify-content: center;
+            gap: 12px;
+            flex-wrap: wrap;
+            font-size: 12px;
+        }
+
+        .top-links a {
+            color: var(--cyan-glow);
+            text-decoration: none;
+            padding: 4px 10px;
+            border-radius: 14px;
+            border: 1px solid rgba(57, 222, 241, 0.35);
+            background: rgba(0, 0, 0, 0.25);
+        }
+
+        .top-links a:hover {
+            background: rgba(57, 222, 241, 0.2);
+        }
+
+        .layout {
+            width: 100%;
+            max-width: 920px;
+            display: grid;
+            grid-template-columns: minmax(300px, 460px) 1fr;
+            gap: 20px;
+            align-items: start;
+        }
+
+        @media (max-width: 820px) {
+            .layout {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .card {
+            background: var(--card-bg);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            border-radius: 12px;
+            padding: 16px;
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .card-title {
+            font-size: 15px;
+            font-weight: bold;
+            color: var(--accent-glow);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+            padding-bottom: 8px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .status-banner {
+            padding: 10px 12px;
+            border-radius: 8px;
+            background: rgba(0, 0, 0, 0.45);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            font-size: 14px;
+            font-weight: 600;
+            text-align: center;
+            transition: background 0.2s ease, border-color 0.2s ease;
+        }
+
+        .status-banner.player-turn {
+            border-color: rgba(57, 222, 241, 0.6);
+            color: #e6fcff;
+        }
+
+        .status-banner.bot-turn {
+            border-color: rgba(255, 165, 0, 0.7);
+            color: #ffe3b3;
+        }
+
+        .status-banner.win-goat {
+            background: rgba(25, 135, 84, 0.35);
+            border-color: #4ade80;
+            color: #dcfce7;
+        }
+
+        .status-banner.win-tiger {
+            background: rgba(220, 53, 69, 0.35);
+            border-color: #f87171;
+            color: #fee2e2;
+        }
+
+        .toast-msg {
+            min-height: 20px;
+            font-size: 12px;
+            text-align: center;
+            color: #ffb3b3;
+        }
+
+        #boardContainer {
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 10px;
+        }
+
+        .stat-box {
+            background: rgba(0, 0, 0, 0.45);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 8px;
+            padding: 10px;
+            text-align: center;
+        }
+
+        .stat-value {
+            font-size: 20px;
+            font-weight: bold;
+            color: var(--accent-glow);
+        }
+
+        .stat-label {
+            font-size: 11px;
+            color: #b8e0c8;
+            margin-top: 2px;
+        }
+
+        .btn-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
+        button {
+            background: var(--primary);
+            color: #fff;
+            border: 1px solid var(--accent-glow);
+            padding: 8px 14px;
+            border-radius: 6px;
+            font-size: 12px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+
+        button:hover:not(:disabled) {
+            background: var(--accent-glow);
+            color: var(--primary);
+        }
+
+        button:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
+
+        button.secondary {
+            background: rgba(255, 255, 255, 0.1);
+            border-color: rgba(255, 255, 255, 0.3);
+        }
+
+        button.secondary:hover:not(:disabled) {
+            background: rgba(255, 255, 255, 0.25);
+            color: #fff;
+        }
+
+        .controls-note {
+            font-size: 12px;
+            line-height: 1.5;
+            color: #d6efe0;
+            background: rgba(0, 0, 0, 0.35);
+            border-radius: 8px;
+            padding: 10px 12px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .controls-note kbd {
+            background: rgba(255, 255, 255, 0.15);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            border-radius: 4px;
+            padding: 1px 5px;
+            font-family: monospace;
+            font-size: 11px;
+        }
+
+        .history-log {
+            background: rgba(0, 0, 0, 0.5);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 8px;
+            padding: 10px;
+            max-height: 180px;
+            overflow-y: auto;
+            font-family: monospace;
+            font-size: 12px;
+            line-height: 1.5;
+            color: #e2e8f0;
+        }
+
+        .history-entry {
+            display: flex;
+            justify-content: space-between;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+            padding: 3px 0;
+        }
+
+        .history-entry:last-child {
+            border-bottom: none;
+        }
+
+        .toggle-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 12px;
+            gap: 10px;
+        }
+
+        select {
+            background: rgba(0, 0, 0, 0.6);
+            color: #fff;
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            border-radius: 6px;
+            padding: 5px 8px;
+            font-size: 12px;
+        }
+    </style>
+    <script src="baghchal.js"></script>
+</head>
+
+<body>
+
+    <header>
+        <h1>🐐 Baghchal: Player vs. Tiger Bot 🐯</h1>
+        <p class="subtitle">You play as <strong>Goats</strong> against the built-in <strong>Tiger Bot</strong> powered by Baghchal.js</p>
+        <div class="top-links">
+            <a href="demo.html">OBX Playground Demo</a>
+            <a href="learn.html">Interactive Tutorial</a>
+        </div>
+    </header>
+
+    <main class="layout">
+        <section class="card">
+            <div class="card-title">
+                <span>Game Board</span>
+                <span id="phaseBadge" style="font-size: 11px; color: var(--cyan-glow);">Placement Phase</span>
+            </div>
+
+            <div id="statusBanner" class="status-banner player-turn">
+                Your turn (Goat) — Place a goat on any empty intersection
+            </div>
+
+            <div id="boardContainer"></div>
+
+            <div id="toastMsg" class="toast-msg"></div>
+        </section>
+
+        <section class="card">
+            <div class="card-title">Match Status & Controls</div>
+
+            <div class="stats-grid">
+                <div class="stat-box">
+                    <div class="stat-value" id="statToPlace">20</div>
+                    <div class="stat-label">Goats Left to Place</div>
+                </div>
+                <div class="stat-box">
+                    <div class="stat-value" id="statCaptured">0 / 5</div>
+                    <div class="stat-label">Goats Captured (Tiger Goal)</div>
+                </div>
+                <div class="stat-box">
+                    <div class="stat-value" id="statOnBoard">0</div>
+                    <div class="stat-label">Goats On Board</div>
+                </div>
+                <div class="stat-box">
+                    <div class="stat-value" id="statMoves">0</div>
+                    <div class="stat-label">Moves Played</div>
+                </div>
+            </div>
+
+            <div class="btn-row">
+                <button id="btnNewGame" onclick="startNewGame()">↺ New Game</button>
+                <button id="btnUndo" class="secondary" onclick="undoLastRound()" disabled>↶ Undo Move</button>
+            </div>
+
+            <div class="toggle-row">
+                <label>
+                    <input type="checkbox" id="chkKeyboard" checked onchange="toggleKeyboardInput(this.checked)">
+                    Show & enable keyboard cursor
+                </label>
+                <label>
+                    Theme:
+                    <select id="themeSelect" onchange="applyBoardTheme(this.value)">
+                        <option value="default">Classic White</option>
+                        <option value="wood">Warm Wood</option>
+                        <option value="dark">Forest Dark</option>
+                    </select>
+                </label>
+            </div>
+
+            <div class="controls-note">
+                <strong>How to Play:</strong><br>
+                • <strong>Mouse / Touch:</strong> Click an empty point to place a goat. Once all 20 goats are placed, click a goat then click an adjacent empty point to slide.<br>
+                • <strong>Keyboard / D-Pad:</strong> Use <kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> to move the cursor, and <kbd>Enter</kbd> / <kbd>Space</kbd> to select.<br>
+                • <strong>Win Conditions:</strong> Trap all 4 tigers with no legal moves to win as Goat. Tigers win if they capture 5 goats.
+            </div>
+
+            <div class="card-title" style="margin-top: 4px;">Move History</div>
+            <div class="history-log" id="historyLog">
+                <div style="color:#94a3b8;">Game started. Waiting for Goat's first move...</div>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        const INITIAL_OBX = "TXXXT/XXXXX/XXXXX/XXXXX/TXXXT g @20 c0 -";
+        const BOT_THINK_DELAY_MS = 450;
+
+        let board = null;
+        let obxHistory = [];
+        let moveLog = [];
+        let botTimer = null;
+        let gameEpoch = 0;
+        let toastTimer = null;
+
+        const THEMES = {
+            default: {
+                bgColor: "#ffffff",
+                lineColor: "#777777",
+                labelColor: "#777777",
+                frameColor: "#777777",
+                canvasBorderColor: "#777777",
+                emptyColor: "#777777"
+            },
+            wood: {
+                bgColor: "#e8d5b7",
+                lineColor: "#4a3219",
+                labelColor: "#4a3219",
+                frameColor: "#4a3219",
+                canvasBorderColor: "#4a3219",
+                emptyColor: "#5c4024"
+            },
+            dark: {
+                bgColor: "#142626",
+                lineColor: "#5aa897",
+                labelColor: "#9ee6d8",
+                frameColor: "#5aa897",
+                canvasBorderColor: "#5aa897",
+                emptyColor: "#5aa897"
+            }
+        };
+
+        function clearPendingBot() {
+            if (botTimer) {
+                clearTimeout(botTimer);
+                botTimer = null;
+            }
+        }
+
+        function showToast(msg) {
+            const el = document.getElementById("toastMsg");
+            el.textContent = msg;
+            if (toastTimer) clearTimeout(toastTimer);
+            if (msg) {
+                toastTimer = setTimeout(() => {
+                    el.textContent = "";
+                }, 1800);
+            }
+        }
+
+        function updateUI(statusOverride) {
+            if (!board) return;
+            const s = board.getBoard();
+            document.getElementById("statToPlace").textContent = s.goatsToPlace;
+            document.getElementById("statCaptured").textContent = `${s.capturedGoats} / 5`;
+            document.getElementById("statOnBoard").textContent = s.goatOnBoardCount;
+            document.getElementById("statMoves").textContent = moveLog.length;
+
+            const phaseBadge = document.getElementById("phaseBadge");
+            phaseBadge.textContent = s.goatsToPlace > 0 ? "Placement Phase" : "Movement Phase";
+
+            document.getElementById("btnUndo").disabled = obxHistory.length === 0 || !!botTimer;
+
+            const banner = document.getElementById("statusBanner");
+            banner.className = "status-banner";
+
+            const winStatus = statusOverride || board.checkGameStatus();
+            if (winStatus.gameOver) {
+                banner.classList.add(winStatus.winner === "goat" ? "win-goat" : "win-tiger");
+                banner.textContent = winStatus.winner === "goat"
+                    ? `🏆 You Win! ${winStatus.message}`
+                    : `🐯 Tiger Bot Wins! ${winStatus.message}`;
+            } else if (s.turn === "tiger") {
+                banner.classList.add("bot-turn");
+                banner.textContent = "🐯 Tiger Bot is thinking...";
+            } else {
+                banner.classList.add("player-turn");
+                banner.textContent = s.goatsToPlace > 0
+                    ? `Your Turn (Goat) — Place 1 of ${s.goatsToPlace} remaining goats`
+                    : "Your Turn (Goat) — Select a goat and move to an adjacent intersection";
+            }
+
+            const logEl = document.getElementById("historyLog");
+            if (moveLog.length === 0) {
+                logEl.innerHTML = '<div style="color:#94a3b8;">Game started. Waiting for Goat\'s first move...</div>';
+            } else {
+                logEl.innerHTML = moveLog
+                    .slice()
+                    .reverse()
+                    .map(item => `
+                        <div class="history-entry">
+                            <span>#${item.num} ${item.actor}</span>
+                            <span>${item.move}</span>
+                        </div>
+                    `)
+                    .join("");
+            }
+        }
+
+        function onPlayerMove(nextObx) {
+            showToast("");
+            const currentEpoch = gameEpoch;
+            const parsed = Baghchal.parseOBX(nextObx);
+
+            // Save state before Tiger Bot responds so Undo restores player's turn
+            obxHistory.push({
+                obx: previousPlayerObx,
+                logLen: moveLog.length
+            });
+            previousPlayerObx = nextObx;
+
+            moveLog.push({
+                num: moveLog.length + 1,
+                actor: "🐐 Goat (You)",
+                move: parsed.lastMove
+            });
+
+            const afterGoatStatus = board.checkGameStatus();
+            if (afterGoatStatus.gameOver) {
+                board.setInputLocked(true);
+                updateUI(afterGoatStatus);
+                return;
+            }
+
+            board.setInputLocked(true);
+            updateUI();
+
+            botTimer = setTimeout(() => {
+                botTimer = null;
+                if (currentEpoch !== gameEpoch || !board) return;
+
+                const botObx = board.nextMoveObx();
+                if (botObx === "-") {
+                    const trapStatus = {
+                        gameOver: true,
+                        winner: "goat",
+                        reason: "trapped",
+                        message: "Goats win, all tigers are trapped with no legal moves."
+                    };
+                    board.setInputLocked(true);
+                    updateUI(trapStatus);
+                    return;
+                }
+
+                const botState = Baghchal.parseOBX(botObx);
+                const captureTag = botState.captureMoveDetails
+                    ? ` (captured ${botState.captureMoveDetails.midCoord}!)`
+                    : "";
+
+                moveLog.push({
+                    num: moveLog.length + 1,
+                    actor: "🐯 Tiger Bot",
+                    move: botState.lastMove + captureTag
+                });
+
+                previousPlayerObx = botObx;
+                board.setObx(botObx, { preserveCursor: true });
+
+                const afterBotStatus = board.checkGameStatus();
+                if (afterBotStatus.gameOver) {
+                    board.setInputLocked(true);
+                } else {
+                    board.setInputLocked(false);
+                }
+                updateUI(afterBotStatus);
+            }, BOT_THINK_DELAY_MS);
+        }
+
+        function onInvalidMove() {
+            const s = board.getBoard();
+            if (s.turn !== "goat") return;
+            if (s.goatsToPlace > 0) {
+                showToast("Invalid spot — choose an empty intersection.");
+            } else {
+                showToast("Select your own goat and move to an adjacent empty intersection.");
+            }
+        }
+
+        let previousPlayerObx = INITIAL_OBX;
+
+        function startNewGame() {
+            clearPendingBot();
+            gameEpoch++;
+            obxHistory = [];
+            moveLog = [];
+            previousPlayerObx = INITIAL_OBX;
+            showToast("");
+
+            const useKeyboard = document.getElementById("chkKeyboard").checked;
+            const themeKey = document.getElementById("themeSelect").value;
+
+            if (board) {
+                board.destroy();
+            }
+
+            board = new Baghchal("#boardContainer", INITIAL_OBX, {
+                width: 420,
+                height: 420,
+                loopCaptureAnimation: true,
+                showStateInfo: true,
+                acceptMouseInput: true,
+                acceptKeyboardInput: useKeyboard,
+                theme: THEMES[themeKey] || THEMES.default,
+                onPlayerMove: onPlayerMove,
+                onInvalidMove: onInvalidMove
+            });
+
+            updateUI();
+        }
+
+        function undoLastRound() {
+            if (botTimer || obxHistory.length === 0 || !board) return;
+            const prev = obxHistory.pop();
+            moveLog = moveLog.slice(0, prev.logLen);
+            previousPlayerObx = prev.obx;
+            board.setObx(prev.obx, { preserveCursor: true });
+            showToast("Move undone.");
+            updateUI();
+        }
+
+        function toggleKeyboardInput(enabled) {
+            if (board) {
+                board.setAcceptKeyboardInput(enabled);
+            }
+        }
+
+        function applyBoardTheme(themeKey) {
+            if (board && THEMES[themeKey]) {
+                board.setTheme(THEMES[themeKey]);
+            }
+        }
+
+        window.addEventListener("DOMContentLoaded", () => {
+            startNewGame();
+        });
+    </script>
+</body>
+
+</html>

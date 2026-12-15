@@ -49,6 +49,20 @@
         return -1;
     }
 
+    function hasTigerMoves(points) {
+        for (let i = 0; i < points.length; i++) {
+            if (points[i].piece !== "tiger") continue;
+
+            for (let j = 0; j < points.length; j++) {
+                if (points[j].piece) continue;
+                if (isConnected(i, j, points)) return true;
+                const mid = getJump(i, j, points);
+                if (mid !== -1 && points[mid].piece === "goat") return true;
+            }
+        }
+        return false;
+    }
+
     // Core OBX Parser
     function parseOBX(obxString) {
         const cleanObx = (obxString || "").trim();
@@ -229,6 +243,170 @@
         return "m" + indexToCoord(bestMove.f) + indexToCoord(bestMove.t);
     }
 
+    function generateNextMoveObx(obxOrState) {
+        const state = typeof obxOrState === 'string' ? parseOBX(obxOrState) : obxOrState;
+
+        if (state.turn === "goat" && state.goatsToPlace > 0) {
+            const preferredIndices = [12, 6, 8, 16, 18, 7, 11, 13, 17, 0, 4, 20, 24];
+            let targetIdx = -1;
+            for (const idx of preferredIndices) {
+                if (!state.points[idx].piece) {
+                    targetIdx = idx;
+                    break;
+                }
+            }
+            if (targetIdx === -1) {
+                targetIdx = state.points.findIndex(p => !p.piece);
+            }
+            if (targetIdx === -1) return "-";
+
+            const newPoints = state.points.map(p => Object.assign({}, p));
+            newPoints[targetIdx].piece = "goat";
+            const rows = [];
+            for (let r = 0; r < 5; r++) {
+                let row = "";
+                for (let c = 0; c < 5; c++) {
+                    const p = newPoints[r * 5 + c];
+                    row += p.piece === "tiger" ? "T" : p.piece === "goat" ? "G" : "X";
+                }
+                rows.push(row);
+            }
+            const nextGoats = Math.max(0, state.goatsToPlace - 1);
+            return `${rows.join("/")} t @${nextGoats} c${state.capturedGoats} m${indexToCoord(targetIdx)}`;
+        }
+
+        const legalMoves = getAllLegalMoves(state);
+        if (legalMoves.length === 0) return "-";
+
+        let chosenMove = null;
+
+        // Priority 1: Immediate captures
+        const captures = legalMoves.filter(m => m.isCapture);
+        if (captures.length > 0) {
+            chosenMove = captures[0];
+            if (captures.length > 1) {
+                let bestScore = -Infinity;
+                for (const cap of captures) {
+                    const score = scoreTigerMove(state, cap);
+                    if (score > bestScore) {
+                        bestScore = score;
+                        chosenMove = cap;
+                    }
+                }
+            }
+        } else {
+            // Priority 2: Best positioning / capture setup move
+            let bestScore = -Infinity;
+            for (const move of legalMoves) {
+                const score = scoreTigerMove(state, move);
+                if (score > bestScore) {
+                    bestScore = score;
+                    chosenMove = move;
+                }
+            }
+        }
+
+        const newPoints = state.points.map(p => Object.assign({}, p));
+        let goatsToPlace = state.goatsToPlace;
+        let capturedGoats = state.capturedGoats;
+
+        const piece = newPoints[chosenMove.f].piece;
+        newPoints[chosenMove.f].piece = null;
+        if (chosenMove.isCapture && chosenMove.c !== undefined && chosenMove.c !== -1) {
+            newPoints[chosenMove.c].piece = null;
+            capturedGoats += 1;
+        }
+        newPoints[chosenMove.t].piece = piece;
+
+        const rows = [];
+        for (let r = 0; r < 5; r++) {
+            let row = "";
+            for (let c = 0; c < 5; c++) {
+                const p = newPoints[r * 5 + c];
+                row += p.piece === "tiger" ? "T" : p.piece === "goat" ? "G" : "X";
+            }
+            rows.push(row);
+        }
+
+        const nextTurn = state.turn === "tiger" ? "g" : "t";
+        const moveNotation = "m" + indexToCoord(chosenMove.f) + indexToCoord(chosenMove.t);
+        return `${rows.join("/")} ${nextTurn} @${goatsToPlace} c${capturedGoats} ${moveNotation}`;
+    }
+
+    /**
+     * Score a tiger move by simulating 1-ply lookahead.
+     */
+    function scoreTigerMove(state, move) {
+        const simPoints = state.points.map(p => Object.assign({}, p));
+        const movingPiece = simPoints[move.f].piece;
+        simPoints[move.f].piece = null;
+        if (move.isCapture && move.c !== undefined && move.c !== -1) {
+            simPoints[move.c].piece = null;
+        }
+        simPoints[move.t].piece = movingPiece;
+
+        let futureCaptures = 0;
+        let futureAdjacent = 0;
+
+        for (let i = 0; i < 25; i++) {
+            if (simPoints[i].piece !== "tiger") continue;
+
+            for (let j = 0; j < 25; j++) {
+                if (simPoints[j].piece) continue;
+                const mid = getJump(i, j, simPoints);
+                if (mid !== -1 && simPoints[mid].piece === "goat") {
+                    futureCaptures++;
+                }
+            }
+
+            for (let j = 0; j < 25; j++) {
+                if (simPoints[j].piece === "goat" && isConnected(i, j, simPoints)) {
+                    futureAdjacent++;
+                }
+            }
+        }
+
+        let mobility = 0;
+        for (let i = 0; i < 25; i++) {
+            if (simPoints[i].piece !== "tiger") continue;
+            for (let j = 0; j < 25; j++) {
+                if (!simPoints[j].piece && isConnected(i, j, simPoints)) {
+                    mobility++;
+                }
+            }
+        }
+
+        const centerDist = Math.hypot(state.points[move.t].r - 2, state.points[move.t].c - 2);
+        return futureCaptures * 100 + futureAdjacent * 10 + mobility * 2 + (3 - centerDist);
+    }
+
+    function isWin(obxOrState) {
+        const state = typeof obxOrState === 'string' ? parseOBX(obxOrState) : obxOrState;
+        if (state.capturedGoats >= 5) {
+            return {
+                gameOver: true,
+                winner: "tiger",
+                reason: "captures",
+                message: `Tigers win by capturing ${state.capturedGoats} goats.`
+            };
+        }
+        // Goats win by trapping tigers after all 20 goats have been placed
+        if (state.goatsToPlace === 0 && !hasTigerMoves(state.points)) {
+            return {
+                gameOver: true,
+                winner: "goat",
+                reason: "trapped",
+                message: "Goats win, all tigers are trapped with no legal moves."
+            };
+        }
+        return {
+            gameOver: false,
+            winner: null,
+            reason: null,
+            message: null
+        };
+    }
+
     const DEFAULT_THEME = {
         bg: "",                      // Background image URL/path or Image element
         bgColor: "#ffffff",          // Canvas/Board background color (default white)
@@ -247,7 +425,7 @@
         frameLineWidth: 3,           // Outer/inner frame line thickness
         lineWidth: 2,                // Grid line thickness
         pieceRadiusRatio: 0.08,      // Empty point dot radius ratio relative to cellSize
-        selectionColor: "#ff0000",   // Default selection ring/box color
+        selectionColor: "#39def1",   // Default selection / keyboard cursor ring/box color
         stopColor: "#ff0000",        // Start position of move color (red ring/box)
         lookColor: "#ffff00",        // Active piece selection color (yellow ring/box)
         goColor: "#00ff00",          // Move destination position color (green ring/box)
@@ -269,10 +447,18 @@
                 height: 420,
                 loopCaptureAnimation: true,
                 showStateInfo: true,
-                accentColor: "#ffff00"
+                accentColor: "#ffff00",
+                acceptMouseInput: false,
+                acceptKeyboardInput: false,
+                onPlayerMove: null,
+                onInvalidMove: null
             };
 
             this.options = Object.assign({}, defaultOptions, options);
+            this.selectedIndex = -1;
+            this.cursorIndex = 12;
+            this.inputLocked = false;
+            this._boundKeyDown = null;
 
             // Construct theme configuration
             const userTheme = options.theme || {};
@@ -384,8 +570,25 @@
             this.canvas.style.border = `2px solid ${this.theme.canvasBorderColor}`;
             this.canvas.style.borderRadius = "8px";
             this.canvas.style.boxShadow = "0 5px 15px rgba(0,0,0,0.15)";
+            this.canvas.style.cursor = this.options.acceptMouseInput ? "pointer" : "default";
+            this.canvas.style.touchAction = this.options.acceptMouseInput ? "manipulation" : "auto";
+            this.canvas.addEventListener('click', (e) => this.handleClick(e));
             this.ctx = this.canvas.getContext("2d");
             this.container.appendChild(this.canvas);
+
+            if (typeof document !== 'undefined') {
+                if (this._boundKeyDown) {
+                    document.removeEventListener('keydown', this._boundKeyDown);
+                }
+                this._boundKeyDown = (e) => {
+                    const tag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : "";
+                    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON" || (e.target && e.target.isContentEditable)) {
+                        return;
+                    }
+                    this.handleKeyDown(e);
+                };
+                document.addEventListener('keydown', this._boundKeyDown);
+            }
 
             // Info Box
             if (this.options.showStateInfo) {
@@ -405,11 +608,16 @@
             }
         }
 
-        setObx(obxString) {
+        setObx(obxString, opts = {}) {
             this.state = parseOBX(obxString);
             this.anims = [];
             this.particles = [];
             this.lastLoopBiteTime = 0;
+            this.inputLocked = false;
+            this.selectedIndex = -1;
+            if (!opts.preserveCursor) {
+                this.cursorIndex = 12;
+            }
             this.updateInfoBox();
 
             if (this.state.captureMoveDetails && this.options.loopCaptureAnimation) {
@@ -453,6 +661,215 @@
                     color: 'rgba(230, 0, 0, '
                 });
             }
+        }
+
+        applyLocalState(obxString) {
+            this.state = parseOBX(obxString);
+            this.updateInfoBox();
+        }
+
+        handleClick(evt) {
+            if (!this.options.acceptMouseInput || this.inputLocked || this.isDestroyed) return;
+            const rect = this.canvas.getBoundingClientRect();
+            const scaleX = this.canvas.width / rect.width;
+            const scaleY = this.canvas.height / rect.height;
+            const x = (evt.clientX - rect.left) * scaleX;
+            const y = (evt.clientY - rect.top) * scaleY;
+            const idx = this.getNearestPointIndex(x, y);
+            if (idx === -1) return;
+            this.cursorIndex = idx;
+            this.handlePointSelect(idx);
+        }
+
+        handlePointSelect(idx) {
+            if (this.inputLocked || this.isDestroyed) return;
+            if (idx < 0 || idx >= 25) return;
+
+            const state = this.state;
+
+            // Goat placement phase
+            if (state.turn === "goat" && state.goatsToPlace > 0) {
+                if (state.points[idx].piece) {
+                    this.fireInvalidMove();
+                    return;
+                }
+                const obx = this.buildRequestObx({ toIdx: idx });
+                this.clearSelection();
+                this.applyLocalState(obx);
+                this.fireMove(obx);
+                return;
+            }
+
+            // Movement phase: 2-click select then move
+            if (this.selectedIndex === -1) {
+                if (state.points[idx].piece === state.turn) {
+                    this.selectedIndex = idx;
+                    state.points[idx].highlight = "look";
+                } else {
+                    this.fireInvalidMove();
+                }
+                return;
+            }
+
+            if (idx === this.selectedIndex) {
+                this.clearSelection();
+                return;
+            }
+
+            if (state.points[idx].piece === state.turn) {
+                this.clearSelection();
+                this.selectedIndex = idx;
+                state.points[idx].highlight = "look";
+                return;
+            }
+
+            if (!state.points[idx].piece) {
+                const isAdj = isConnected(this.selectedIndex, idx, state.points);
+                const midIdx = state.turn === "tiger" ? getJump(this.selectedIndex, idx, state.points) : -1;
+                const isCapture = midIdx !== -1 && state.points[midIdx].piece === "goat";
+
+                if (isAdj || isCapture) {
+                    const obx = this.buildRequestObx({ fromIdx: this.selectedIndex, toIdx: idx });
+                    this.clearSelection();
+                    this.applyLocalState(obx);
+                    this.fireMove(obx);
+                } else {
+                    this.fireInvalidMove();
+                }
+            } else {
+                this.fireInvalidMove();
+            }
+        }
+
+        handleKeyDown(e) {
+            if (!e || e._baghchalHandled || !this.options.acceptKeyboardInput || this.inputLocked || this.isDestroyed) return;
+
+            let r = Math.floor(this.cursorIndex / 5);
+            let c = this.cursorIndex % 5;
+            let moved = false;
+
+            const code = e.code || "";
+            const key = e.key || "";
+            const keyCode = e.keyCode || e.which || 0;
+
+            const isUp = code === "ArrowUp" || key === "ArrowUp" || code === "KeyW" || key === "w" || key === "W" || keyCode === 38;
+            const isDown = code === "ArrowDown" || key === "ArrowDown" || code === "KeyS" || key === "s" || key === "S" || keyCode === 40;
+            const isLeft = code === "ArrowLeft" || key === "ArrowLeft" || code === "KeyA" || key === "a" || key === "A" || keyCode === 37;
+            const isRight = code === "ArrowRight" || key === "ArrowRight" || code === "KeyD" || key === "d" || key === "D" || keyCode === 39;
+
+            const isSelect = code === "Enter" || key === "Enter" ||
+                code === "Space" || key === " " || key === "Space" ||
+                code === "NumpadEnter" || code === "Select" ||
+                key === "OK" || key === "Ok" || key === "ok" || key === "Select" || key === "Accept" ||
+                keyCode === 13 || keyCode === 23 || keyCode === 66 || keyCode === 10009;
+
+            if (isUp) { r = Math.max(0, r - 1); moved = true; }
+            else if (isDown) { r = Math.min(4, r + 1); moved = true; }
+            else if (isLeft) { c = Math.max(0, c - 1); moved = true; }
+            else if (isRight) { c = Math.min(4, c + 1); moved = true; }
+            else if (isSelect) {
+                e._baghchalHandled = true;
+                this.handlePointSelect(this.cursorIndex);
+                if (typeof e.preventDefault === "function") e.preventDefault();
+                return;
+            }
+
+            if (moved) {
+                e._baghchalHandled = true;
+                if (typeof e.preventDefault === "function") e.preventDefault();
+                this.cursorIndex = r * 5 + c;
+            }
+        }
+
+        getNearestPointIndex(x, y, threshold) {
+            const thresh = threshold !== undefined
+                ? threshold
+                : Math.max(18, Math.round(28 * (this.canvas ? this.canvas.width / 420 : 1)));
+            let best = -1, bestDist = thresh;
+            this.state.points.forEach((p, i) => {
+                const d = Math.hypot(p.x - x, p.y - y);
+                if (d < bestDist) { bestDist = d; best = i; }
+            });
+            return best;
+        }
+
+        clearSelection() {
+            this.selectedIndex = -1;
+            this.state.points.forEach(p => p.highlight = false);
+        }
+
+        buildRequestObx({ fromIdx = -1, toIdx }) {
+            const s = this.state;
+            const newPoints = s.points.map(p => Object.assign({}, p));
+            let goatsToPlace = s.goatsToPlace;
+            let capturedGoats = s.capturedGoats;
+            let moveNotation;
+
+            if (fromIdx === -1) {
+                newPoints[toIdx].piece = "goat";
+                goatsToPlace -= 1;
+                moveNotation = "m" + indexToCoord(toIdx);
+            } else {
+                const piece = newPoints[fromIdx].piece;
+                newPoints[fromIdx].piece = null;
+                if (piece === "tiger") {
+                    const midIdx = getJump(fromIdx, toIdx, s.points);
+                    if (midIdx !== -1 && newPoints[midIdx].piece === "goat") {
+                        newPoints[midIdx].piece = null;
+                        capturedGoats += 1;
+                    }
+                }
+                newPoints[toIdx].piece = piece;
+                moveNotation = "m" + indexToCoord(fromIdx) + indexToCoord(toIdx);
+            }
+
+            const nextTurn = s.turn === "tiger" ? "g" : "t";
+            const boardStr = this.serializeBoard(newPoints);
+            return `${boardStr} ${nextTurn} @${Math.max(0, goatsToPlace)} c${capturedGoats} ${moveNotation}`;
+        }
+
+        serializeBoard(points) {
+            const rows = [];
+            for (let r = 0; r < 5; r++) {
+                let row = "";
+                for (let c = 0; c < 5; c++) {
+                    const p = points[r * 5 + c];
+                    row += p.piece === "tiger" ? "T" : p.piece === "goat" ? "G" : "X";
+                }
+                rows.push(row);
+            }
+            return rows.join("/");
+        }
+
+        fireMove(obxString) {
+            this.inputLocked = true;
+            if (typeof this.options.onPlayerMove === "function") {
+                this.options.onPlayerMove(obxString);
+            }
+        }
+
+        fireInvalidMove() {
+            if (typeof this.options.onInvalidMove === "function") {
+                this.options.onInvalidMove();
+            }
+        }
+
+        setInputLocked(locked) {
+            this.inputLocked = !!locked;
+            if (locked) this.clearSelection();
+        }
+
+        setAcceptMouseInput(enabled) {
+            this.options.acceptMouseInput = !!enabled;
+            if (this.canvas) {
+                this.canvas.style.cursor = this.options.acceptMouseInput ? "pointer" : "default";
+                this.canvas.style.touchAction = this.options.acceptMouseInput ? "manipulation" : "auto";
+            }
+            if (!enabled) this.clearSelection();
+        }
+
+        setAcceptKeyboardInput(enabled) {
+            this.options.acceptKeyboardInput = !!enabled;
         }
 
         drawSelection(startX, startY, size, color) {
@@ -613,15 +1030,15 @@
                 p.x = px;
                 p.y = py;
 
-                // Render Selection & Move Highlights (stopColor, goColor, lookColor, selectionColor)
+                // Render Selection & Move Highlights (look > stop/go from lastMove > custom > generic)
                 if (p.selectionColor) {
                     this.drawSelection(px, py, cellSize, p.selectionColor);
+                } else if (p.highlight === "look" || p.selected) {
+                    this.drawSelection(px, py, cellSize, this.theme.lookColor);
                 } else if (p.highlight === "stop" || (i === stopIdx && stopIdx !== -1)) {
                     this.drawSelection(px, py, cellSize, this.theme.stopColor);
                 } else if (p.highlight === "go" || (i === goIdx && goIdx !== -1)) {
                     this.drawSelection(px, py, cellSize, this.theme.goColor);
-                } else if (p.highlight === "look" || p.selected) {
-                    this.drawSelection(px, py, cellSize, this.theme.lookColor);
                 } else if (p.highlight) {
                     this.drawSelection(px, py, cellSize, this.theme.selectionColor);
                 }
@@ -657,6 +1074,16 @@
                     ctx.fill();
                 }
             });
+
+            // Keyboard / TV Remote cursor highlight (drawn on top of pieces)
+            if (this.options.acceptKeyboardInput && this.cursorIndex >= 0 && this.cursorIndex < 25) {
+                const cp = points[this.cursorIndex];
+                const cpx = boardStartX + cp.c * cellSize;
+                const cpy = boardStartY + cp.r * cellSize;
+                if (this.cursorIndex !== this.selectedIndex) {
+                    this.drawSelection(cpx, cpy, cellSize, this.theme.selectionColor || "#39def1");
+                }
+            }
 
             // Loop Capture Particle Explosion Animation if Present
             if (this.options.loopCaptureAnimation && this.state.captureMoveDetails) {
@@ -697,6 +1124,10 @@
             return generateNextMove(this.state);
         }
 
+        nextMoveObx() {
+            return generateNextMoveObx(this.state);
+        }
+
         parseObxMove(obxString) {
             this.setObx(obxString);
             return this.state;
@@ -706,8 +1137,16 @@
             return this.state;
         }
 
+        checkGameStatus() {
+            return isWin(this.state);
+        }
+
         destroy() {
             this.isDestroyed = true;
+            if (this._boundKeyDown && typeof document !== 'undefined') {
+                document.removeEventListener('keydown', this._boundKeyDown);
+                this._boundKeyDown = null;
+            }
             this.container.innerHTML = "";
         }
     }
@@ -715,11 +1154,13 @@
     // Attach Static Methods to Class
     Baghchal.parseOBX = parseOBX;
     Baghchal.nextMove = generateNextMove;
+    Baghchal.nextMoveObx = generateNextMoveObx;
     Baghchal.coordToIndex = coordToIndex;
     Baghchal.indexToCoord = indexToCoord;
     Baghchal.isConnected = isConnected;
     Baghchal.getJump = getJump;
     Baghchal.DEFAULT_THEME = DEFAULT_THEME;
+    Baghchal.isWin = isWin;
 
     return Baghchal;
 }));
